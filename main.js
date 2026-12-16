@@ -1,3 +1,22 @@
+// ==== FIX LAYAR HP/TABLET (tidak perlu ubah style.css / index.html) ====
+(function fixMobileLayout() {
+    // meta viewport: kunci zoom & pakai seluruh layar
+    let vp = document.querySelector('meta[name="viewport"]');
+    if (!vp) { vp = document.createElement("meta"); vp.name = "viewport"; document.head.appendChild(vp); }
+    vp.content = "width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover";
+
+    // CSS: halaman tidak bisa scroll, tinggi = layar yang benar-benar terlihat
+    const css = document.createElement("style");
+    css.textContent = `
+        html, body { margin:0 !important; padding:0 !important; width:100%; height:100%;
+            overflow:hidden !important; background:#000; overscroll-behavior:none; touch-action:none; }
+        body { position:fixed; inset:0; }
+        #game-container { position:fixed; inset:0; display:block !important; padding:0 !important; margin:0 !important; width:100vw; height:100vh; height:100dvh; }
+        #game-container canvas { display:block; }
+    `;
+    document.head.appendChild(css);
+})();
+
 // ===================================
 // WATERMARK (tampil di semua scene)
 // ===================================
@@ -3575,6 +3594,12 @@ Promise.all([
 
     const game = new Phaser.Game(config);
     setupCursors(game);
+
+    // HP/tablet: hitung ulang ukuran saat address bar muncul/hilang atau layar diputar
+    const refitGame = () => { window.scrollTo(0, 0); game.scale.refresh(); };
+    window.addEventListener("resize", refitGame);
+    window.addEventListener("orientationchange", () => setTimeout(refitGame, 300));
+    if (window.visualViewport) window.visualViewport.addEventListener("resize", refitGame);
 }).catch((error) => {
     console.error("Font gagal dimuat:", error);
 });
