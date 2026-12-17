@@ -2163,10 +2163,10 @@ this.time.delayedCall(900, () => { if (this.qObjs !== objs) return; sel = []; lo
         });
         el.addEventListener("input", () => { SFX.play("key"); if (S.fb && S.fb.active && !S.locked) S.fb.setText(""); });
         document.body.appendChild(el);
-        // HP/tablet: panel ketik di atas keyboard (lihat IFV_TYPE di main.js)
-        if (window.IFV_TYPE) IFV_TYPE.bind(el, {
-            label: () => (S.sent && S.sent.active) ? "Fill in the blank:\n" + S.sent.text : "",
-            status: () => (S.fb && S.fb.active && S.fb.text) ? { t: S.fb.text, c: S.fb.style.color } : null
+        // HP/tablet: layar zoom ke kotak ketik & kalimatnya saat mengetik (lihat IFV_TYPE di main.js)
+        if (window.IFV_TYPE) IFV_TYPE.bind(el, this, {
+            zoom: () => S.boxRect && { x: S.boxRect.x - 80, y: S.boxRect.y - 260, w: S.boxRect.w + 160, h: 380 },
+            place: () => this.q3PlaceInput()
         });
         S.el = el;
 
@@ -2192,7 +2192,8 @@ this.time.delayedCall(900, () => { if (this.qObjs !== objs) return; sel = []; lo
         st.fontSize = (32 * k) + "px";
         // sembunyikan saat menu home terbuka atau saat animasi berjalan
         st.visibility = (this.registry.get("modalOpen") || S.locked) ? "hidden" : "visible";
-        if (st.visibility === "visible" && document.activeElement !== S.el) S.el.focus();
+        // (di HP/tablet tidak dipaksa fokus: keyboard hanya muncul kalau pemain mengetuk kotaknya)
+        if (st.visibility === "visible" && document.activeElement !== S.el && !(window.IFV_TYPE && IFV_TYPE.isTouch())) S.el.focus();
     }
 
     q3RemoveInput() {

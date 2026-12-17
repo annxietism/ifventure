@@ -1063,15 +1063,10 @@ exitToRumah() {
         });
         el.addEventListener("keydown", (e) => { if (e.key === "Enter") this.submitQuestType(); });
         document.body.appendChild(el);
-        // HP/tablet: panel ketik di atas keyboard (lihat IFV_TYPE di main.js)
-        if (window.IFV_TYPE) IFV_TYPE.bind(el, {
-            label: () => {
-                const q = this.quest;
-                if (!q || q.stage !== "type") return "";
-                const chat = this.chats.find((x) => x.id === QUEST.order[q.idx]);
-                return chat ? QUEST.typeQ(chat.name, q.idx + 1, QUEST.order.length) + "\n" + QUEST.typeHint : "";
-            },
-            status: () => (this.quest && this.quest.msg) ? { t: this.quest.msg.t, c: this.quest.msg.c } : null
+        // HP/tablet: layar zoom ke papan quest saat mengetik (lihat IFV_TYPE di main.js)
+        if (window.IFV_TYPE) IFV_TYPE.bind(el, this, {
+            zoom: () => this.answerRect && { x: this.answerRect.x - 40, y: this.answerRect.y - 200, w: this.answerRect.w + 80, h: 340 },
+            place: () => this.placeInput()
         });
         this.dom = el;
         this.answerRect = a;
@@ -2027,22 +2022,28 @@ if (rw.xp) rewards.push({
         cv.box.setAlpha(1);
         cv.txt.setText("");
 
-        const el = document.createElement("input");
-        el.type = "text";
+        // textarea: jawaban panjang turun ke baris baru, kotak memanjang ke atas (seperti WhatsApp)
+        const el = document.createElement("textarea");
+        el.rows = 1;
         el.autocomplete = "off";
         el.spellcheck = false;
         el.maxLength = 120;
+        el.placeholder = "Type a message";
         Object.assign(el.style, {
-            position: "fixed", background: "transparent", border: "none", outline: "none",
-            fontFamily: "King, sans-serif", color: "#111b21", zIndex: 10
+            position: "fixed", background: "#ffffff", border: "none", outline: "none", resize: "none",
+            fontFamily: "King, sans-serif", color: "#111b21", zIndex: 10, boxSizing: "border-box",
+            overflowY: "auto", whiteSpace: "pre-wrap", wordWrap: "break-word", lineHeight: "1.3", margin: "0"
         });
-        el.addEventListener("keydown", (e) => { if (e.key === "Enter") this.submitAnswer(chat); });
+        el.addEventListener("keydown", (e) => {
+            e.stopPropagation();
+            if (e.key === "Enter") { e.preventDefault(); this.submitAnswer(chat); }
+        });
+        el.addEventListener("input", () => this.placeInput());
         document.body.appendChild(el);
-        this.vnMsg = null;
-        // HP/tablet: panel ketik di atas keyboard (lihat IFV_TYPE di main.js)
-        if (window.IFV_TYPE) IFV_TYPE.bind(el, {
-            label: () => "Write what Tari says in her voice note.",
-            status: () => this.vnMsg
+        // HP/tablet: layar zoom ke kolom ketik WhatsUp saat mengetik (lihat IFV_TYPE di main.js)
+        if (window.IFV_TYPE) IFV_TYPE.bind(el, this, {
+            zoom: () => ({ x: CHAT.panel.x, y: CHAT.panel.y + CHAT.panel.h - 380, w: CHAT.panel.w, h: 380 }),
+            place: () => this.placeInput()
         });
 
         this.dom = el;
@@ -2057,6 +2058,22 @@ if (rw.xp) rewards.push({
         const r = this.game.canvas.getBoundingClientRect();
         const k = r.width / 1920;
         const a = this.answerRect, st = this.dom.style;
+        if (this.dom.tagName === "TEXTAREA") {
+            // kotak putih menutupi kotak di game; tumbuh ke atas sampai 4 baris, lalu bisa di-scroll
+            const fs = 22 * k;
+            st.left = (r.left + a.x * k) + "px";
+            st.width = (a.w * k) + "px";
+            st.fontSize = fs + "px";
+            st.padding = (14 * k) + "px " + (22 * k) + "px";
+            st.borderRadius = (28 * k) + "px";
+            st.height = "auto";
+            const minH = a.h * k, maxH = fs * 1.3 * 4 + 28 * k;
+            const h = Math.max(minH, Math.min(this.dom.scrollHeight, maxH));
+            st.height = h + "px";
+            st.top = (r.top + (a.y + a.h) * k - h) + "px";
+            st.visibility = this.modal ? "hidden" : "visible";
+            return;
+        }
         st.left = (r.left + (a.x + 20) * k) + "px";
         st.top = (r.top + a.y * k) + "px";
         st.width = ((a.w - 40) * k) + "px";
@@ -2078,7 +2095,6 @@ if (rw.xp) rewards.push({
         if (norm(this.dom.value) !== norm(SANGGA_ANSWER)) {
             SFX.play("wrong");
             this.toast("Not quite, listen again");
-            this.vnMsg = { t: "Not quite, listen again.", c: "#b71c1c" };
             return;
         }
 
