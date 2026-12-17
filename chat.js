@@ -5,7 +5,7 @@ const CHAT_CP = 4;   // checkpoint akhir segmen chat
 // ===== PENGATURAN HADIAH =====
 const REWARD = {
     segment: "rumah1",       // penanda segmen, supaya hadiah tidak diberikan dua kali
-    debugRepeat: false,       // true saat testing (hadiah boleh berulang). Ubah ke false saat rilis.
+    debugRepeat: false,      // true saat testing (hadiah boleh berulang). Ubah ke false saat rilis.
     maxLevel: 4,             // batas level chapter 1
     needs: [20, 45, 90, 140, 200],   // XP untuk naik dari Lv 1, 2, 3, ... (level 4 ke atas: placeholder)
     needStep: 60,            // tambahan per level kalau melewati daftar di atas
@@ -1063,6 +1063,16 @@ exitToRumah() {
         });
         el.addEventListener("keydown", (e) => { if (e.key === "Enter") this.submitQuestType(); });
         document.body.appendChild(el);
+        // HP/tablet: panel ketik di atas keyboard (lihat IFV_TYPE di main.js)
+        if (window.IFV_TYPE) IFV_TYPE.bind(el, {
+            label: () => {
+                const q = this.quest;
+                if (!q || q.stage !== "type") return "";
+                const chat = this.chats.find((x) => x.id === QUEST.order[q.idx]);
+                return chat ? QUEST.typeQ(chat.name, q.idx + 1, QUEST.order.length) + "\n" + QUEST.typeHint : "";
+            },
+            status: () => (this.quest && this.quest.msg) ? { t: this.quest.msg.t, c: this.quest.msg.c } : null
+        });
         this.dom = el;
         this.answerRect = a;
         this.scale.on("resize", this.placeInput, this);
@@ -1957,8 +1967,11 @@ if (rw.xp) rewards.push({
         if (v.pulse) { v.pulse.stop(); v.pulse = null; }
         v.ring = undefined;
         let dur = 5000;   // simulasi kalau mp3 belum ada
+        if (window.SFX && SFX.wake) SFX.wake();   // iPhone/iPad: pastikan suara tidak sedang "dibekukan"
         if (this.cache.audio.exists("vn_tari")) {
-            v.snd = this.sound.add("vn_tari", { volume: 0.5 });   // volume VN: 0 = senyap, 1 = penuh            dur = Math.max(1000, v.snd.duration * 1000);
+            if (v.snd) { try { v.snd.stop(); v.snd.destroy(); } catch (e) { } }
+            v.snd = this.sound.add("vn_tari");
+            dur = Math.max(1000, v.snd.duration * 1000);
             v.snd.play();
         }
         v.p = 0;
@@ -2025,6 +2038,12 @@ if (rw.xp) rewards.push({
         });
         el.addEventListener("keydown", (e) => { if (e.key === "Enter") this.submitAnswer(chat); });
         document.body.appendChild(el);
+        this.vnMsg = null;
+        // HP/tablet: panel ketik di atas keyboard (lihat IFV_TYPE di main.js)
+        if (window.IFV_TYPE) IFV_TYPE.bind(el, {
+            label: () => "Write what Tari says in her voice note.",
+            status: () => this.vnMsg
+        });
 
         this.dom = el;
         this.answerRect = { x, y, w, h };
@@ -2059,6 +2078,7 @@ if (rw.xp) rewards.push({
         if (norm(this.dom.value) !== norm(SANGGA_ANSWER)) {
             SFX.play("wrong");
             this.toast("Not quite, listen again");
+            this.vnMsg = { t: "Not quite, listen again.", c: "#b71c1c" };
             return;
         }
 

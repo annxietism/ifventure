@@ -2163,6 +2163,11 @@ this.time.delayedCall(900, () => { if (this.qObjs !== objs) return; sel = []; lo
         });
         el.addEventListener("input", () => { SFX.play("key"); if (S.fb && S.fb.active && !S.locked) S.fb.setText(""); });
         document.body.appendChild(el);
+        // HP/tablet: panel ketik di atas keyboard (lihat IFV_TYPE di main.js)
+        if (window.IFV_TYPE) IFV_TYPE.bind(el, {
+            label: () => (S.sent && S.sent.active) ? "Fill in the blank:\n" + S.sent.text : "",
+            status: () => (S.fb && S.fb.active && S.fb.text) ? { t: S.fb.text, c: S.fb.style.color } : null
+        });
         S.el = el;
 
         const kb = this.input.keyboard;
@@ -3056,9 +3061,11 @@ q2Out() {
         if (["headlineLeft", "headlineMiddle", "headlineRight"].every((k) => this.textures.exists(k))) {
             const sw = 512 * 0.3, hh = 392 * 0.3, midW = Math.max(120, title.width + 40);
             const sx = cx - (sw * 2 + midW) / 2, hy = top + 38;
-            put(this.add.image(sx + sw / 2, hy, "headlineLeft").setDisplaySize(sw, hh), 3);
+            // sisi kiri/kanan digeser sedikit ke tengah (sama seperti pita papan quest) supaya tidak ada celah
+            const ovL = CAMP.ui.headOvL ?? 14, ovR = CAMP.ui.headOvR ?? 0;
+            put(this.add.image(sx + sw / 2 + ovL, hy, "headlineLeft").setDisplaySize(sw, hh), 3.2);
             put(this.add.image(sx + sw + midW / 2, hy, "headlineMiddle").setDisplaySize(midW, hh), 3);
-            put(this.add.image(sx + sw + midW + sw / 2, hy, "headlineRight").setDisplaySize(sw, hh), 3);
+            put(this.add.image(sx + sw + midW + sw / 2 - ovR, hy, "headlineRight").setDisplaySize(sw, hh), 3.2);
         }
 
         // gambar "Complete": muncul membesar, lalu memantul terus seperti tulisan Level Up

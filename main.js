@@ -17,6 +17,182 @@
     document.head.appendChild(css);
 })();
 
+// ==== KOTAK KETIK UNTUK HP / TABLET (IFV_TYPE) ====
+// Di HP/tablet, keyboard layar menutupi kotak jawaban di dalam game. Jadi saat pemain mengetuk kotak jawaban,
+// muncul panel ketik di ATAS layar (di atas keyboard): ada pertanyaannya, teks jawaban yang terbungkus (wrap),
+// pesan benar/salah, dan tombol Send. Autocorrect dimatikan supaya jawaban tidak diubah diam-diam.
+// Di laptop/PC tidak ada yang berubah (kotak ketik tetap di dalam game).
+// Dipakai di chat.js (quest WhatsUp + jawaban voice note) dan camp.js (Tenda 3):
+//     IFV_TYPE.bind(el, { label: () => "pertanyaan", status: () => ({ t: "pesan", c: "#b71c1c" }) })
+const IFV_TYPE = (() => {
+    const isTouch = () => (window.matchMedia && matchMedia("(pointer: coarse)").matches) || navigator.maxTouchPoints > 1;
+    let ui = null, cur = null, raf = 0, lostAt = 0;
+
+    function build() {
+        if (ui) return ui;
+        const css = document.createElement("style");
+        css.textContent = `
+            .ifv-type { position:fixed; z-index:1000; display:none; transform:translateX(-50%); box-sizing:border-box;
+                background:#f6e7c8; border:4px solid #4D1A13; border-radius:12px; padding:12px 14px 10px;
+                box-shadow:0 6px 0 rgba(0,0,0,.35); font-family:King, sans-serif; color:#3e2a14; overflow:auto; }
+            .ifv-type-label { font-size:17px; line-height:1.35; margin-bottom:8px; white-space:pre-wrap; }
+            .ifv-type-ta { display:block; width:100%; box-sizing:border-box; resize:none; font-family:King, sans-serif;
+                font-size:20px; line-height:1.35; color:#3e2a14; background:#fffaf0; border:3px solid #8d6e63;
+                border-radius:8px; padding:8px 10px; outline:none; min-height:48px; max-height:160px;
+                white-space:pre-wrap; word-wrap:break-word; overflow-y:auto; }
+            .ifv-type-ta:focus { border-color:#c0392b; }
+            .ifv-type-status { font-size:16px; line-height:1.3; min-height:0; margin-top:6px; white-space:pre-wrap; }
+            .ifv-type-row { display:flex; align-items:center; gap:8px; margin-top:8px; }
+            .ifv-type-note { flex:1; font-size:13px; opacity:.75; }
+            .ifv-type button { font-family:King, sans-serif; font-size:18px; border-radius:8px; padding:8px 16px;
+                border:3px solid #4D1A13; cursor:pointer; }
+            .ifv-type-hide { background:#e8d5b0; color:#4D1A13; }
+            .ifv-type-send { background:#c0392b; color:#fff; }
+        `;
+        document.head.appendChild(css);
+        const wrap = document.createElement("div");
+        wrap.className = "ifv-type";
+        wrap.innerHTML =
+            '<div class="ifv-type-label"></div>' +
+            '<textarea class="ifv-type-ta" rows="1" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="send"></textarea>' +
+            '<div class="ifv-type-status"></div>' +
+            '<div class="ifv-type-row"><span class="ifv-type-note">Autocorrect is off. Check your spelling before you send.</span>' +
+            '<button type="button" class="ifv-type-hide">Hide</button><button type="button" class="ifv-type-send">Send</button></div>';
+        document.body.appendChild(wrap);
+        const q = (c) => wrap.querySelector(c);
+        ui = { wrap, label: q(".ifv-type-label"), ta: q(".ifv-type-ta"), status: q(".ifv-type-status"),
+               hide: q(".ifv-type-hide"), send: q(".ifv-type-send"), open: false };
+
+        const ta = ui.ta;
+        const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight + 6, 160) + "px"; };
+        ui.grow = grow;
+        ta.addEventListener("input", () => {
+            if (cur && cur.el.isConnected) {
+                cur.el.value = ta.value;
+                cur.el.dispatchEvent(new Event("input"));
+            }
+            grow();
+        });
+        ta.addEventListener("keydown", (e) => {
+            e.stopPropagation();   // jangan sampai huruf/spasi menggerakkan game
+            if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+        });
+        ta.addEventListener("keyup", (e) => e.stopPropagation());
+        ta.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== ta) close(); }, 200));
+        // tombol: jangan ambil fokus dari kotak ketik (supaya keyboard tidak turun)
+        [ui.hide, ui.send].forEach((b) => b.addEventListener("pointerdown", (e) => e.preventDefault()));
+        ui.send.addEventListener("click", () => { send(); ta.focus(); });
+        ui.hide.addEventListener("click", () => ta.blur());
+        return ui;
+    }
+
+    function send() {
+        if (!cur || !cur.el.isConnected) return;
+        cur.el.value = ui.ta.value;
+        cur.el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    }
+
+    function open(rec) {
+        build();
+        cur = rec; lostAt = 0;
+        ui.ta.maxLength = rec.el.maxLength > 0 ? rec.el.maxLength : 200;
+        ui.ta.value = rec.el.value;
+        ui.wrap.style.display = "block";
+        ui.open = true;
+        place();
+        ui.ta.focus();
+        ui.grow();
+        cancelAnimationFrame(raf);
+        raf = requestAnimationFrame(tick);
+    }
+
+    function close() {
+        if (!ui || !ui.open) return;
+        ui.open = false;
+        ui.wrap.style.display = "none";
+        if (document.activeElement === ui.ta) ui.ta.blur();
+        cancelAnimationFrame(raf);
+        cur = null;
+        // kembalikan posisi halaman & ukuran game setelah keyboard turun
+        setTimeout(() => { window.scrollTo(0, 0); window.dispatchEvent(new Event("resize")); }, 250);
+    }
+
+    function place() {
+        const vv = window.visualViewport;
+        const top = vv ? vv.offsetTop : 0, left = vv ? vv.offsetLeft : 0;
+        const w = vv ? vv.width : innerWidth, h = vv ? vv.height : innerHeight;
+        const st = ui.wrap.style;
+        st.top = (top + 10) + "px";
+        st.left = (left + w / 2) + "px";
+        st.width = Math.min(w - 20, 760) + "px";
+        st.maxHeight = (h - 20) + "px";
+    }
+
+    const setText = (node, v, color) => {
+        const t = v || "";
+        if (node.textContent !== t) node.textContent = t;
+        node.style.display = t ? "block" : "none";
+        if (color) node.style.color = color;
+    };
+
+    function tick() {
+        if (!ui || !ui.open) return;
+        raf = requestAnimationFrame(tick);
+        place();
+        if (!cur) return;
+        const el = cur.el;
+        if (!el.isConnected) {
+            // kotak jawaban dibuat ulang (mis. soal berikutnya): tunggu sebentar, keyboard tetap terbuka
+            if (!lostAt) lostAt = performance.now();
+            else if (performance.now() - lostAt > 2600) { close(); return; }
+        } else if (el.style.visibility === "hidden") {
+            close();   // menu/popup terbuka atau animasi berjalan
+            return;
+        } else if (el.value !== ui.ta.value) {
+            ui.ta.value = el.value;   // game mengosongkan jawaban (mis. setelah salah)
+            ui.grow();
+        }
+        const o = cur.opts || {};
+        try { setText(ui.label, o.label ? o.label() : ""); } catch (e) { }
+        try {
+            const s = o.status ? o.status() : null;
+            setText(ui.status, s && s.t, s && s.c);
+        } catch (e) { }
+    }
+
+    function bind(el, opts = {}) {
+        el.setAttribute("autocomplete", "off");
+        el.setAttribute("autocorrect", "off");
+        el.setAttribute("autocapitalize", "off");
+        el.setAttribute("spellcheck", "false");
+        el.setAttribute("enterkeyhint", "send");
+        if (!isTouch()) return el;   // laptop/PC: tetap seperti biasa
+
+        const rec = { el, opts };
+        el.readOnly = true;                    // kotak di dalam game hanya menampilkan jawaban
+        el.setAttribute("inputmode", "none");
+        el.placeholder = "tap here to type";
+        el.style.cursor = "pointer";
+        el.addEventListener("pointerdown", (e) => e.preventDefault());
+        el.addEventListener("click", () => open(rec));
+
+        // game memanggil el.focus() sendiri: kalau panel sudah terbuka, pindahkan ke kotak baru;
+        // kalau baru saja diketuk pemain, buka panelnya.
+        el.focus = () => {
+            if (ui && ui.open) {
+                if (cur !== rec) { cur = rec; lostAt = 0; ui.ta.maxLength = el.maxLength > 0 ? el.maxLength : 200; ui.ta.value = el.value; ui.grow(); }
+                return;
+            }
+            const act = navigator.userActivation;
+            if (act && act.isActive) open(rec);
+        };
+        return el;
+    }
+
+    return { bind, close, isTouch };
+})();
+window.IFV_TYPE = IFV_TYPE;
+
 // ===================================
 // WATERMARK (tampil di semua scene)
 // ===================================
@@ -58,6 +234,8 @@ const config = {
         height: 1080
     },
     backgroundColor: "#000000",
+    // pakai AudioContext yang sama dengan sfx.js, supaya suara bisa dinyalakan lagi di iPhone/iPad
+    audio: (window.SFX && SFX.context && SFX.context()) ? { context: SFX.context() } : {},
     
     scene: [
     { key: "Lobby", preload: preload, create: create },

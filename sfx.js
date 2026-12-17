@@ -25,9 +25,9 @@ const SFX = (() => {
     // Kekerasan tiap lagu (0-1). Sengaja kecil supaya tidak menimpa efek suara.
     const BGM_VOLUME = {
         "assets/audio/lobby.mp3": 0.15,
-        "assets/audio/poster.mp3": 0.08,
-        "assets/audio/rumah.mp3": 0.08,
-        "assets/audio/bus.mp3": 0.08
+        "assets/audio/poster.mp3": 0.15,
+        "assets/audio/rumah.mp3": 0.15,
+        "assets/audio/bus.mp3": 0.15
     };
     const BGM_FADE_IN = 1500;    // ms, lagu baru masuk pelan
     const BGM_FADE_OUT = 1200;   // ms, lagu lama keluar pelan
@@ -59,8 +59,19 @@ const SFX = (() => {
         for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
         return ctx;
     }
-    const unlock = () => { init(); if (ctx && ctx.state === "suspended") ctx.resume(); };
-    ["pointerdown", "keydown", "touchstart"].forEach((ev) => window.addEventListener(ev, unlock, { capture: true }));
+    // Satu AudioContext dipakai bersama oleh efek suara DAN Phaser (BGM, voice note).
+    // iPhone/iPad sering "membekukan" suara (suspended / interrupted) saat pindah aplikasi, notifikasi,
+    // atau layar dikunci, dan hanya mau menyalakan lagi kalau ada sentuhan. Jadi setiap sentuhan/klik
+    // kita coba nyalakan lagi, supaya BGM dan voice note tidak hilang.
+    const unlock = () => {
+        init();
+        if (ctx && ctx.state !== "running" && ctx.state !== "closed") ctx.resume().catch(() => { });
+    };
+    ["pointerdown", "pointerup", "touchstart", "touchend", "click", "keydown"]
+        .forEach((ev) => window.addEventListener(ev, unlock, { capture: true, passive: true }));
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") unlock(); });
+    window.addEventListener("focus", unlock);
+    init();   // dibuat sekarang (masih "suspended") supaya Phaser bisa memakai context yang sama
     const ok = () => ctx && ctx.state === "running" && st.sfx;
     const rnd = (a, b) => a + Math.random() * (b - a);
 
@@ -441,6 +452,8 @@ const SFX = (() => {
     return {
         play, loop, stopLoop, stopAllLoops, steps,
         loadBgm, playBgm, stopBgm, duck,
+        context: () => init(),   // dipakai config Phaser (main.js): audio: { context: SFX.context() }
+        wake: unlock,            // panggil sebelum memutar suara penting (mis. voice note)
         setSfx, setBgm,
         _debug: () => ({ ctx, bus: sfxBus, names: Object.keys(R) }),   // untuk pengecekan
         get sfxOn() { return st.sfx; },
