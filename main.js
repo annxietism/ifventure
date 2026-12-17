@@ -42,6 +42,8 @@ const IFV_TYPE = (() => {
 
     function compute() {
         const o = cur.opts, r = o.zoom && o.zoom();
+        // ukuran canvas tanpa zoom, diukur ulang tiap frame (di Android layar ikut mengecil saat keyboard muncul)
+        if (canvasEl) base = { left: canvasEl.offsetLeft, top: canvasEl.offsetTop, width: canvasEl.offsetWidth };
         if (!r || !base || !base.width) return null;
         const vv = window.visualViewport;
         const vx = vv ? vv.offsetLeft : 0, vy = vv ? vv.offsetTop : 0;
@@ -57,11 +59,32 @@ const IFV_TYPE = (() => {
         return { s, tx, ty };
     }
 
+    // --- deteksi keyboard layar ---
+    // Tinggi layar penuh dicatat saat tidak sedang mengetik. Kalau area terlihat jauh lebih pendek,
+    // berarti keyboard sedang terbuka.
+    const vvH = () => (window.visualViewport ? window.visualViewport.height : innerHeight);
+    let fullH = vvH(), seenKb = false, startAt = 0;
+    const kbOpen = () => fullH - vvH() > 120;
+    const remember = () => { if (!cur) fullH = vvH(); };
+    if (window.visualViewport) window.visualViewport.addEventListener("resize", remember);
+    window.addEventListener("resize", remember);
+    window.addEventListener("orientationchange", () => setTimeout(remember, 400));
+
     function tick() {
         raf = requestAnimationFrame(tick);
         if (cur) {
             if (!cur.el.isConnected || cur.el.style.visibility === "hidden") { stop(); return; }
-            apply(compute());
+            if (kbOpen()) {
+                seenKb = true;
+                apply(compute());              // keyboard terbuka: zoom ke kotak ketik
+            } else if (seenKb) {
+                const el = cur.el;             // keyboard baru saja diturunkan: kembalikan zoom
+                stop();
+                el.blur();
+                return;
+            } else {
+                apply(null);                   // keyboard belum muncul (atau pakai keyboard fisik): tanpa zoom
+            }
         } else if (performance.now() > endT) {
             cancelAnimationFrame(raf); raf = 0;
         }
@@ -76,6 +99,7 @@ const IFV_TYPE = (() => {
         // ukuran canvas tanpa zoom (offset* tidak terpengaruh transform)
         const cv = rec.scene.game.canvas;
         canvasEl = cv;
+        if (!cur) { fullH = Math.max(fullH, vvH()); seenKb = false; startAt = performance.now(); }
         base = { left: cv.offsetLeft, top: cv.offsetTop, width: cv.offsetWidth };
         cur = rec; lastRec = rec; lastGame = rec.scene.game;
         if (!raf) raf = requestAnimationFrame(tick);
@@ -83,6 +107,7 @@ const IFV_TYPE = (() => {
 
     function stop() {
         cur = null;
+        seenKb = false;
         apply(null);
         base = null;
         endT = performance.now() + 400;   // tetap rapikan posisi selama animasi zoom-out
