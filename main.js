@@ -156,6 +156,39 @@ class WatermarkScene extends Phaser.Scene {
             stroke: "#000000", strokeThickness: 4
         }).setOrigin(0, top ? 0 : 1).setAlpha(W.alpha);
         this.input.enabled = false;   // tidak menghalangi klik
+        this.makeNetBanner();
+    }
+
+    // ---------- tanda online / offline ----------
+    // Muncul kecil di tengah atas. Offline: tetap tampil sampai jaringan kembali.
+    // Online lagi: tampil sebentar lalu hilang.
+    makeNetBanner() {
+        const c = this.add.container(960, -60).setDepth(1000);
+        const bg = this.add.graphics();
+        const dot = this.add.circle(0, 0, 9, 0xffffff);
+        const t = this.add.text(0, 0, "", { fontFamily: "King", fontSize: "26px", color: "#ffffff" }).setOrigin(0, 0.5);
+        c.add([bg, dot, t]);
+        let hideT = null;
+        const show = (online) => {
+            if (hideT) { hideT.remove(false); hideT = null; }
+            t.setText(online ? "You're back online" : "You're offline. Check your connection");
+            const col = online ? 0x2e7d32 : 0xb71c1c;
+            const w = t.width + 76, h = 50;
+            bg.clear();
+            bg.fillStyle(0x000000, 0.25).fillRoundedRect(-w / 2 + 3, -h / 2 + 4, w, h, 25);
+            bg.fillStyle(col, 0.95).fillRoundedRect(-w / 2, -h / 2, w, h, 25);
+            bg.lineStyle(3, 0xffffff, 0.85).strokeRoundedRect(-w / 2, -h / 2, w, h, 25);
+            dot.setPosition(-w / 2 + 28, 0).setFillStyle(online ? 0xb9f6ca : 0xffcdd2);
+            t.setPosition(-w / 2 + 48, 1);
+            this.tweens.killTweensOf(c);
+            this.tweens.add({ targets: c, y: 42, duration: 320, ease: "Back.Out" });
+            if (online) hideT = this.time.delayedCall(2500, () => this.tweens.add({ targets: c, y: -60, duration: 300, ease: "Quad.In" }));
+        };
+        const onOff = () => show(false), onOn = () => show(true);
+        window.addEventListener("offline", onOff);
+        window.addEventListener("online", onOn);
+        this.events.once("shutdown", () => { window.removeEventListener("offline", onOff); window.removeEventListener("online", onOn); });
+        if (navigator.onLine === false) show(false);
     }
 
     update() {
@@ -196,6 +229,28 @@ const config = {
 // ===================================
 
 function preload() {
+
+    // ---------- layar loading (bar + persen), supaya layar tidak hitam saat mengunduh ----------
+    {
+        const lw = 640, lh = 26, lx = 960 - lw / 2, ly = 560;
+        const box = this.add.graphics();
+        box.fillStyle(0xffffff, 0.12).fillRoundedRect(lx - 6, ly - 6, lw + 12, lh + 12, 18);
+        const bar = this.add.graphics();
+        const label = this.add.text(960, ly - 46, "Loading...", { fontFamily: "sans-serif", fontSize: "30px", color: "#f6e7c8" }).setOrigin(0.5);
+        const pct = this.add.text(960, ly + lh + 40, "0%", { fontFamily: "sans-serif", fontSize: "24px", color: "#c9b48f" }).setOrigin(0.5);
+        const onProgress = (v) => {
+            if (!pct.active) return;
+            bar.clear();
+            bar.fillStyle(0xf39c34, 1).fillRoundedRect(lx, ly, Math.max(lh, lw * v), lh, 13);
+            pct.setText(Math.round(v * 100) + "%");
+        };
+        this.load.on("progress", onProgress);
+        // hanya untuk loading awal: setelah selesai, pendengarnya dilepas (lobby juga memuat aset lain nanti)
+        this.load.once("complete", () => {
+            this.load.off("progress", onProgress);
+            box.destroy(); bar.destroy(); label.destroy(); pct.destroy();
+        });
+    }
 
     SFX.loadBgm(this);   // file BGM (kalau sudah diisi di sfx.js)
     loadMarketAssets(this);   // aset Market (market.js), dipakai juga popup peringatan Start

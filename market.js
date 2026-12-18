@@ -378,6 +378,9 @@ class MarketScene extends Phaser.Scene {
     create() {
         mkMakeIcons(this);
         const M = MARKET, D = M.depth;
+        // scene ini dipakai ulang setiap Market dibuka, jadi tanda "sedang menutup" harus direset.
+        // (dulu tidak direset, sehingga tombol back hanya bekerja sekali sampai halaman di-refresh)
+        this.closing = false;
         this.busy = true;
         this.tab = null;
         this.view = [];

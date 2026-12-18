@@ -399,17 +399,48 @@ const SFX = (() => {
         return t;
     }
     const bgmKey = (file) => "bgm_" + file.split("/").pop().replace(/\.\w+$/, "");
-    function loadBgm(scene) {
-        [...new Set(Object.values(BGM_FILES))].forEach((f) => {
-            if (f && !scene.cache.audio.exists(bgmKey(f))) scene.load.audio(bgmKey(f), f);
-        });
+    // ---------- BGM diunduh belakangan (tidak menahan layar loading) ----------
+    // Dulu semua lagu (±20 MB) diunduh sebelum lobby muncul, jadi loading awal lama sekali.
+    // Sekarang lagu baru diunduh saat dibutuhkan, di latar belakang. Selama diunduh, game tetap jalan;
+    // lagunya langsung diputar begitu siap. Setelah itu lagu-lagu berikutnya ikut diunduh satu per satu.
+    const BGM_ORDER = ["lobby", "poster", "rumah", "bus"];   // urutan unduh di latar belakang
+    const bgmLoading = {};      // key -> Promise
+    let bgmGame = null, bgmWant = null;
+    function fetchBgm(game, file) {
+        const key = bgmKey(file);
+        if (game.cache.audio.exists(key)) return Promise.resolve(key);
+        if (bgmLoading[key]) return bgmLoading[key];
+        const ac = game.sound && game.sound.context;
+        if (!ac) return Promise.reject(new Error("no audio context"));
+        bgmLoading[key] = fetch(file)
+            .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.arrayBuffer(); })
+            .then((buf) => new Promise((ok, fail) => ac.decodeAudioData(buf, ok, fail)))
+            .then((audio) => { if (!game.cache.audio.exists(key)) game.cache.audio.add(key, audio); return key; })
+            .catch((e) => { delete bgmLoading[key]; throw e; });   // gagal (mis. offline): boleh dicoba lagi nanti
+        return bgmLoading[key];
     }
+    // unduh lagu berikutnya yang belum ada, satu per satu, supaya pindah bagian tidak menunggu
+    function prefetchBgm() {
+        if (!bgmGame) return;
+        const next = BGM_ORDER.map((n) => BGM_FILES[n]).find((f) => f && !bgmGame.cache.audio.exists(bgmKey(f)) && !bgmLoading[bgmKey(f)]);
+        if (next) fetchBgm(bgmGame, next).then(prefetchBgm, () => { });
+    }
+    function loadBgm(scene) { bgmGame = scene.sys.game; }   // (tidak lagi mengunduh semua lagu di awal)
     function playBgm(scene, name) {
         const file = BGM_FILES[name];
         if (!file) return;                       // bagian tanpa lagu: lagu terakhir tetap jalan
         const key = bgmKey(file);
+        bgmGame = scene.sys.game;
+        bgmWant = name;
         if (bgm.key === key && bgm.sound) return;   // lagu sama: lanjut terus, tidak mulai ulang
-        if (!scene.cache.audio.exists(key)) return;
+        if (!scene.cache.audio.exists(key)) {
+            // belum diunduh: unduh dulu, lalu putar kalau bagian ini masih membutuhkannya
+            fetchBgm(scene.sys.game, file).then(() => {
+                if (bgmWant === name) playBgm(scene.sys.game.scene.getScenes(true)[0] || scene, name);
+                prefetchBgm();
+            }, () => { });
+            return;
+        }
         if (scene.sound.locked) {                   // browser belum mengizinkan suara: tunggu klik pertama
             scene.sound.once("unlocked", () => playBgm(scene, name));
             return;
@@ -420,6 +451,7 @@ const SFX = (() => {
         snd.play();
         snd.setVolume(0); snd._vol = 0;          // mulai dari senyap. Volume dicatat sendiri karena nilai baca dari browser bisa telat
         fadeTo(snd, bgmTarget(), BGM_FADE_IN);
+        prefetchBgm();
     }
     function stopBgm(ms = BGM_FADE_OUT) {
         const s = bgm.sound;
